@@ -59,7 +59,7 @@ const scal=(a,b)=>{ // przy różnicy wygrywa nowszy zapis, osobno dla każdej p
   return w};
 if(PODGLAD&&window.DANE)S=scal(S,window.DANE); // nowe dane podglądu, bez kasowania wpisów użytkownika
 const kanon=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:1)):v);
-// Drobne zmiany przygotowane poza aplikacją: plik /zmiany.json {u, zm:{zbiór:{id:{pola}}}}. Późniejszy wpis użytkownika zawsze wygrywa.
+// Drobne zmiany przygotowane poza aplikacją: pliki /zmiany.json, /zmiany-2.json, /zmiany-3.json… (kolejne numery bez przerw) {u, zm:{zbiór:{id:{pola}}}}. Późniejszy wpis użytkownika zawsze wygrywa.
 function nanies(z){if(!(z?.u>0))return;for(const[k,o]of Object.entries(z.zm||{}))if(k.length===1&&S[k])for(const[i,x]of Object.entries(o)){const a=S[k][i];if(a?(a.u||0)<z.u&&!a.del:x.id===i)S[k][i]={...a,...x,u:z.u}}}
 let trwa=false,znow=false;
 async function sync(){
@@ -71,7 +71,7 @@ async function sync(){
         if(!rev)throw Error('Dropbox nie podał wersji pliku')}
       else if(g.status!==409)throw await blad(g);
       else if(!/not_found/.test(await g.text()))throw Error('Dropbox: nie mogę odczytać pliku');
-      const przed=kanon(S);if(zdal)S=scal(S,zdal);if(!i){const q=await api('content','files/download',{path:'/zmiany.json'});if(q.ok)try{nanies(await q.json())}catch{}}
+      const przed=kanon(S);if(zdal)S=scal(S,zdal);if(!i)for(let n=1;n<40;n++){const q=await api('content','files/download',{path:`/zmiany${n>1?'-'+n:''}.json`});if(!q.ok)break;try{nanies(await q.json())}catch{}}
       if(kanon(S)!==przed){zapiszLok();if(!pisze())rysuj()}
       if(zdal&&kanon(zdal)===kanon(S))break;
       const w=await api('content','files/upload',{path:'/najem.json',mode:rev?{'.tag':'update',update:rev}:'add',mute:true},JSON.stringify(S));
