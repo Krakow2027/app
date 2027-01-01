@@ -59,6 +59,8 @@ const scal=(a,b)=>{ // przy różnicy wygrywa nowszy zapis, osobno dla każdej p
   return w};
 if(PODGLAD&&window.DANE)S=scal(S,window.DANE); // nowe dane podglądu, bez kasowania wpisów użytkownika
 const kanon=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:1)):v);
+// Drobne zmiany przygotowane poza aplikacją: plik /zmiany.json {u, zm:{zbiór:{id:{pola}}}}. Późniejszy wpis użytkownika zawsze wygrywa.
+function nanies(z){if(!(z?.u>0))return;for(const[k,o]of Object.entries(z.zm||{}))if(k.length===1&&S[k])for(const[i,x]of Object.entries(o)){const a=S[k][i];if(a?(a.u||0)<z.u&&!a.del:x.id===i)S[k][i]={...a,...x,u:z.u}}}
 let trwa=false,znow=false;
 async function sync(){
   if(!dbx?.r)return; if(trwa){znow=true;return} trwa=true;
@@ -69,7 +71,7 @@ async function sync(){
         if(!rev)throw Error('Dropbox nie podał wersji pliku')}
       else if(g.status!==409)throw await blad(g);
       else if(!/not_found/.test(await g.text()))throw Error('Dropbox: nie mogę odczytać pliku');
-      const przed=kanon(S);if(zdal)S=scal(S,zdal);
+      const przed=kanon(S);if(zdal)S=scal(S,zdal);if(!i){const q=await api('content','files/download',{path:'/zmiany.json'});if(q.ok)try{nanies(await q.json())}catch{}}
       if(kanon(S)!==przed){zapiszLok();if(!pisze())rysuj()}
       if(zdal&&kanon(zdal)===kanon(S))break;
       const w=await api('content','files/upload',{path:'/najem.json',mode:rev?{'.tag':'update',update:rev}:'add',mute:true},JSON.stringify(S));
@@ -191,6 +193,8 @@ function zgadnij(x){ // adres, potem wcześniejsze wybory, potem nazwisko najemc
   l=mieszk().filter(m=>[...slowa(m.najemca)].some(a=>!/^(ojciec|synem)$/.test(a)&&s.has(a))&&(!m.umOd||x.d>=nast(m.umOd,-1)));return l.length===1?l[0].id:null}
 // Zwroty z kart, przelewy na telefon i drobne kwoty bez słów o najmie nie są w ogóle zapisywane
 const obojetne=x=>/kart|gotowk|walut|blik|lokat|zwrot/.test(zwykly(x.rk))||(x.kw<500&&/telefon/.test(zwykly(x.rk)))||/kaucj/.test(zwykly(x.op))||(!!x.od&&x.kw<500&&!/czynsz|naj[em]m|najem|wynaj|mieszkan|media|admin|apartam|\bwod[aey]\b/.test(zwykly(x.op)));
+// O te wpłaty aplikacja nie pyta: sprzedaż w internecie i przelewy od samego siebie. Wpłat starszych niż pół roku też nie pokazuje, bo niczego już nie zmieniają.
+const nieNajem=x=>{const s=zwykly((x.od||'')+' '+x.op),ja=S.ust.pomin||[];return/\bpayu\b|\bolx|allegro|vinted/.test(s)||ja.length>1&&ja.every(a=>s.includes(a))&&!/czynsz|najem|najm|mieszkan|oplat|media|woda/.test(s)};
 function dlaPozyczki(x){const l=zyw(S.l).find(l=>{const km=/km \d+\/\d+/i.exec(l.st||'')?.[0],o=zwykly(x.od||x.op);return(km&&zwykly(x.op).includes(km.toLowerCase()))||[...slowa(l.n)].some(a=>a!=='zakroczym'&&o.includes(a))||(/zakroczym/.test(o)&&/zakroczym/i.test(l.n))});return l?.id}
 // Koszty niewynajmowanego mieszkania: po numerze lokalu albo po hasłach wpisanych przy mieszkaniu
 const KAT=[['Fundusz remontowy',/fundusz|remontow/],['Wspólnota',/eksploat|wspolnot|administr/],['Gaz',/\bgaz|pgnig/],['Prąd',/tauron|energ|prad/],['Internet',/netus|internet|orange|upc|vectra/],['Podatek od nieruchomości',/podatek|nieruchomosc|prezydent/],['Ubezpieczenie',/polis|ubezp|hestia|pzu|warta/],['Remont i wyposażenie',/remont|napraw/],['Inne',/./]];
@@ -341,16 +345,15 @@ function przelicz(){
   if(f.sms==null)$('#tsms').value=w.brak.length?'':sms(m,f.d,w);else if(!pisze()||document.activeElement.id!=='tsms')$('#tsms').value=f.sms}
 E.wp=()=>{
   if(!mieszk().length)return start();
-  const mcs=zyw(S.w).filter(w=>w.m).map(mcW).sort(),mcMin=mcs[0]||dzis().slice(0,7),mcMax=[mcs.at(-1)||'',dzis().slice(0,7)].sort().at(-1),teraz=dzis().slice(0,7),mc=W.mc||[mcs.at(-1)||teraz,teraz].sort()[0],nie=zyw(S.w).filter(w=>!w.m&&!w.pom).sort((a,b)=>b.d.localeCompare(a.d)),jest=zyw(S.w).length;
+  const mcs=zyw(S.w).filter(w=>w.m).map(mcW).sort(),mcMin=mcs[0]||dzis().slice(0,7),mcMax=[mcs.at(-1)||'',dzis().slice(0,7)].sort().at(-1),teraz=dzis().slice(0,7),mc=W.mc||[mcs.at(-1)||teraz,teraz].sort()[0],nie=zyw(S.w).filter(w=>!w.m&&!w.pom&&!nieNajem(w)).sort((a,b)=>b.d.localeCompare(a.d)),jest=zyw(S.w).length;
   const opcje=w=>`<option value="">Czyja to wpłata?</option>${[...mieszk(),...mieszk(1)].map(m=>`<option value="${esc(m.id)}">${esc(m.ulica+' '+m.plyta)}${m.arch?' (archiwum)':''}</option>`).join('')}<option value="-">To nie najem</option>`;
-  const gr1={};for(const w of nie)(gr1[ktoK(w)||w.id]??=[]).push(w);const osoby=Object.values(gr1),kon=zyw(S.w).map(w=>w.d).sort().at(-1)||dzis(),swieze=osoby.filter(g=>dni(g[0].d,kon)<=183),stare=osoby.filter(g=>dni(g[0].d,kon)>183);
+  const gr1={};for(const w of nie)(gr1[ktoK(w)||w.id]??=[]).push(w);const osoby=Object.values(gr1),kon=zyw(S.w).map(w=>w.d).sort().at(-1)||dzis(),swieze=osoby.filter(g=>dni(g[0].d,kon)<=183);
   const poz1=g=>{const w=g[0];return `<li class="stos" style="padding:14px 0;gap:8px"><div class="wyn" style="border:0;padding:0"><span>${esc(w.od?w.od.slice(0,60):w.op||'bez opisu')}<br><span class="cichy">${esc(w.od?w.op.replace(w.od,'').trim().slice(0,70):'')} ${data(w.d)}${g.length>1?`, wpłat: ${g.length}`:''}</span></span><b class="duza">${zl(w.kw)}</b></div><select data-w="${esc(w.id)}" aria-label="Czyja to wpłata">${opcje(w)}</select></li>`};
   const wszystkie=mieszk().flatMap(m=>wpl(m,mc)),su=wszystkie.reduce((a,w)=>a+w.kw,0);
   return `<h1>Wpływy</h1><p style="margin:12px 0 18px">Pobierz z banku historię konta jako plik CSV i wczytaj ją tutaj. Plik jest czytany tylko na tym urządzeniu.</p><button class="gl" data-a="wyciag">Wczytaj wyciąg</button>
   ${jest||zyw(S.y).length?`<ul class="lista"><li><button class="wiersz" data-a="ekran" data-e="prz"><span class="o"><strong>Przychód z najmu</strong><span class="cichy">sam czynsz, rok po roku</span></span>${STRZ}</button></li></ul>`:''}
   ${W.wyn?`<div class="pole" style="margin-top:18px" role="status">${W.wyn.map(a=>`<p>${esc(a)}</p>`).join('')}</div>`:''}
   ${swieze.length?`<section class="blok"><h2>Do przypisania: ${swieze.length}</h2><p class="cichy">Wybierz raz. Aplikacja przypisze wszystkie wpłaty tej osoby, także następne.</p><ul class="lista" style="margin-top:10px">${swieze.map(poz1).join('')}</ul></section>`:''}
-  ${stare.length?`<details class="blok"><summary>Starsze wpłaty do przypisania: ${stare.length}</summary><p class="cichy">Ostatnia wpłata od tych osób była ponad pół roku przed końcem wyciągu. Możesz je pominąć.</p><ul class="lista">${stare.map(poz1).join('')}</ul></details>`:''}
   <section class="blok"><div class="rz" style="justify-content:space-between"><button data-a="mc" data-m="${nast(mc,-1)}" aria-label="Poprzedni miesiąc" ${mc<=mcMin?'disabled':''}>‹</button><h2>${mies(mc)}</h2><button data-a="mc" data-m="${nast(mc,1)}" aria-label="Następny miesiąc" ${mc>=mcMax?'disabled':''}>›</button></div>
   ${powinno(mc)}${jest?podatek(mc):''}<h2 style="margin-top:36px">Kto zapłacił za: ${mies(mc)}</h2>${jest?`<p class="cichy">Wpłacone za ten miesiąc: ${zl(su)}, czynsz i opłaty razem.</p>`:''}<ul class="lista">${mieszk().map(m=>{const o=oczek(m,mc),por=mc>=odKiedy(m),l=wpl(m,mc),s=gr(l.reduce((a,w)=>a+w.kw,0)),r0=gr(s-o.razem),nn=narast(m)?.[mc],r=nn?gr(-nn.brak):r0;
    return `<li><div class="wiersz">${plyta(m)}<span class="o"><strong>${esc(m.ulica)}</strong><span class="cichy">${por?`Należy się ${zl(o.razem)}${o.o?'':', bez opłat'}${m.czKonto?`, czynsz na to konto ${zl(m.czKonto,0)}`:''}`:'Przed obecną umową'}</span></span>
