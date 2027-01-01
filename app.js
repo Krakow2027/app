@@ -31,6 +31,9 @@ let tD;function dymek(t){document.querySelector('.dymek')?.remove();const e=docu
 /* ---------- Dropbox ---------- */
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const arg=o=>JSON.stringify(o).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+const polePliku=()=>{$('#plikT')?.remove();const i=document.createElement('input');i.type='file';i.id='plikT';i.style.cssText='position:fixed;left:-999px;top:0;width:1px;height:1px;opacity:0';i.tabIndex=-1;document.body.append(i);return i};
+const UPR='W Dropboxie brakuje zgody na pliki. Na stronie aplikacji w Dropboxie, w zakładce Permissions, włącz files.content.read i files.content.write i zapisz zmiany. Potem naciśnij tutaj „Odłącz to urządzenie” i połącz jeszcze raz.';
+const blad=async r=>{const t=await r.text().catch(()=>'');return Error(/scope/.test(t)?UPR:r.status===401?'Połączenie wygasło. Odłącz to urządzenie i połącz jeszcze raz.':`błąd ${r.status} ${t.slice(0,200)}`)};
 async function dbxStart(klucz){
   const ver=b64(crypto.getRandomValues(new Uint8Array(48)));
   const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));
@@ -46,7 +49,7 @@ async function token(p){
 async function api(host,ep,a,body){
   if(!(dbx.do>Date.now()))await token({grant_type:'refresh_token',refresh_token:dbx.r});
   const h={Authorization:'Bearer '+dbx.t};let b;
-  if(host==='content'){h['Dropbox-API-Arg']=arg(a);if(body!==undefined){h['Content-Type']='application/octet-stream';b=body}}
+  if(host==='content'){h['Dropbox-API-Arg']=arg(a);h['Content-Type']='application/octet-stream';if(body!==undefined)b=body}
   else{h['Content-Type']='application/json';b=JSON.stringify(a)}
   return fetch(`https://${host}.dropboxapi.com/2/${ep}`,{method:'POST',headers:h,body:b});
 }
@@ -64,15 +67,15 @@ async function sync(){
       const g=await api('content','files/download',{path:'/najem.json'});let rev=null,zdal=null;
       if(g.ok){rev=JSON.parse(g.headers.get('dropbox-api-result')||'{}').rev||null;zdal=await g.json();
         if(!rev)throw Error('Dropbox nie podał wersji pliku')}
-      else if(g.status!==409)throw Error('Dropbox: błąd '+g.status);
+      else if(g.status!==409)throw await blad(g);
       else if(!/not_found/.test(await g.text()))throw Error('Dropbox: nie mogę odczytać pliku');
       const przed=kanon(S);if(zdal)S=scal(S,zdal);
       if(kanon(S)!==przed){zapiszLok();if(!pisze())rysuj()}
       if(zdal&&kanon(zdal)===kanon(S))break;
       const w=await api('content','files/upload',{path:'/najem.json',mode:rev?{'.tag':'update',update:rev}:'add',mute:true},JSON.stringify(S));
-      if(w.ok)break; if(w.status!==409)throw Error('Dropbox: błąd '+w.status); if(i===3)throw Error('Dropbox: plik zmienia się na innym urządzeniu');
+      if(w.ok)break; if(w.status!==409)throw await blad(w); if(i===3)throw Error('Dropbox: plik zmienia się na innym urządzeniu');
     }
-    for(const q of await idb('getAll')){const w=await api('content','files/upload',{path:q.sciezka,mode:'overwrite',mute:true},q.blob);if(!w.ok)throw Error('Nie wysłano pliku: '+w.status);await idb('delete',q.sciezka)}
+    for(const q of await idb('getAll')){const w=await api('content','files/upload',{path:q.sciezka,mode:'overwrite',mute:true},q.blob);if(!w.ok)throw await blad(w);await idb('delete',q.sciezka)}
     stanSync='Zapisane w Dropboxie, '+new Date().toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
   }catch(e){stanSync=navigator.onLine===false?'Brak internetu. Dane czekają na urządzeniu.':'Nie zapisano w Dropboxie: '+e.message}
   trwa=false;const s=$('#sync');if(s)s.textContent=stanSync;if(znow){znow=false;sync()}
@@ -506,12 +509,12 @@ const A={
   delete szkic[m.id];zdjecia={};idz({ek:'roz',id:m.id,r:id});dymek('Rozliczenie zapisane')},
  edytuj(){idz({...W,edycja:1})}, wed(d){W.wed=d.id;rysuj()},
  async plik(d){const o=PODGLAD?null:window.open('','_blank');try{const u=await plikUrl(d.p);if(o)o.location=u;else{const i=document.createElement('img');i.className='zdj';i.src=u;$('main').append(i);i.scrollIntoView()}}catch(e){o?.close();dymek(e.message)}},
- import(){const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const j=JSON.parse(await i.files[0].text());if(j?.v!==1||!j.m||!j.r)throw 0;S=scal(S,j);zapisz();idz({ek:'roz'});dymek('Dane wczytane')}catch{dymek('To nie jest plik z danymi tej aplikacji')}};i.click()},
+ import(){const i=polePliku();i.accept='.json,application/json';i.onchange=async()=>{try{const j=JSON.parse(await i.files[0].text());if(j?.v!==1||!j.m||!j.r)throw 0;S=scal(S,j);zapisz();idz({ek:'roz'});dymek('Dane wczytane')}catch{dymek('To nie jest plik z danymi tej aplikacji')}finally{i.remove()}};i.click()},
  eksport(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download=`inwestycje-kopia-${dzis()}.json`;a.click()},
  async dbx1(){const k=$('#d-k').value.trim();if(!/^[a-z0-9]{8,}$/i.test(k))return dymek('Wpisz klucz aplikacji');const o=window.open('','_blank'),u=await dbxStart(k);aktywne();if(o)o.location=u;else $('#dl').innerHTML=`<a href="${esc(u)}" target="_blank" rel="noopener">Otwórz stronę Dropboxa</a>`},
  async dbx2(){const c=$('#d-c').value.trim();if(!dbx?.ver||!c)return dymek('Najpierw otwórz Dropboxa i skopiuj kod');try{await token({grant_type:'authorization_code',code:c,code_verifier:dbx.ver});dymek('Połączone');await sync();rysuj()}catch(e){dymek(e.message)}},
  mc(d){W.mc=d.m;W.cze=null;rysuj()}, rok(d){W.rok=W.rok===d.r?null:d.r;rysuj()}, cze(d){W.cze=d.id;rysuj()}, odepnij:d=>potwierdz(d.id,()=>{const w=kopia(S.w[d.id]);w.m=null;wpisz('w',w)}),
- wyciag(){const i=document.createElement('input');i.type='file';i.accept='.csv,.txt,text/csv,text/plain';i.onchange=async()=>{const b=await i.files[0].arrayBuffer();let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{t=new TextDecoder('windows-1250').decode(b)}
+ wyciag(){const i=polePliku();i.accept='.csv,.txt,text/csv,text/plain';i.onchange=async()=>{const b=await i.files[0].arrayBuffer();let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{t=new TextDecoder('windows-1250').decode(b)}
   const l=wyciag(t);if(!l)return dymek('Nie rozpoznaję tego pliku. Potrzebny jest CSV z kolumnami daty i kwoty.');let n=0;
   const o=przyjmij(l),pd=podatkiW(l.wyd);idz({ek:'wp',mc:l.map(mcW).sort().at(-1)||null});W.wyn=[`Nowe wpływy z najmu: ${o.nowe}`,pd&&`Podatek od najmu, nowe wpłaty: ${pd}`,o.pozy&&`Dopisane do pożyczki: ${o.pozy}`,o.kos&&`Koszty niewynajmowanego mieszkania: ${o.kos}`,o.pom&&`Pominięte, bo nie wyglądają na najem: ${o.pom}`,o.znane&&`Były już wcześniej: ${o.znane}`].filter(Boolean);rysuj();dymek(o.nowe||o.pozy||o.kos||pd?'Wyciąg wczytany':'Te wpływy już tu są')};i.click()},
  sync, rozlacz(){dbx=null;localStorage.removeItem(DB);rysuj();dymek('Odłączone. Dane zostały na tym urządzeniu.')}
